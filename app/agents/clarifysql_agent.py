@@ -1098,14 +1098,24 @@ the detected product metric:
 
 {product_metric_instructions}
 
+
 Additional rules:
 
+- ALWAYS use order_items AS oi.
+- Use oi.product_id for product grouping.
+- Do NOT join products because product_id already exists
+  in order_items.
+- Do NOT select p.product_id.
+- Do NOT join orders unless delivered orders
+  are explicitly requested.
+- If delivered orders are requested, join orders AS o
+  using oi.order_id = o.order_id.
+- Apply o.order_status = 'delivered' ONLY when requested.
+- Do NOT invent any order-status filters.
+- Do NOT use SUM(oi.price) for order frequency.
 - Return top 10 by default.
-- If delivered orders are requested, join orders AS o.
-- Join using oi.order_id = o.order_id.
-- Apply o.order_status = 'delivered'.
-- Do not use SUM(oi.price) for order frequency.
 - Do not join unnecessary tables.
+
 
 
 
@@ -1295,6 +1305,67 @@ def repair_sql_with_llm(query, failed_checks, user_question=""):
     correction_rules = []
 
     question_lower = user_question.lower()
+
+    # Deterministic repair for Top Products queries
+    if detect_query_intent(user_question) == "top_products":
+
+        metric = detect_product_metric(user_question)
+
+        delivered_requested = (
+            "delivered" in user_question.lower()
+        )
+
+        if metric == "distinct_orders":
+            count_expression = (
+                "COUNT(DISTINCT oi.order_id) AS total_orders"
+            )
+            sort_column = "total_orders"
+
+        elif metric == "order_items":
+            count_expression = (
+                "COUNT(*) AS total_order_items"
+            )
+            sort_column = "total_order_items"
+
+        else:
+            return json.dumps({
+                "status": "rejected",
+                "reason": "Unsupported product ranking metric."
+            })
+
+        # Build the correct SQL using only required tables
+        if delivered_requested:
+
+            corrected_sql = f"""
+                SELECT
+                    oi.product_id,
+                    {count_expression}
+                FROM order_items AS oi
+                JOIN orders AS o
+                    ON oi.order_id = o.order_id
+                WHERE o.order_status = 'delivered'
+                GROUP BY oi.product_id
+                ORDER BY {sort_column} DESC
+                LIMIT 10
+            """
+
+        else:
+
+            corrected_sql = f"""
+                SELECT
+                    oi.product_id,
+                    {count_expression}
+                FROM order_items AS oi
+                GROUP BY oi.product_id
+                ORDER BY {sort_column} DESC
+                LIMIT 10
+            """
+
+        return json.dumps({
+            "status": "ready",
+            "sql": corrected_sql
+        })
+
 
     # 2. Fix delivered-order condition
     if (
@@ -1571,16 +1642,20 @@ INTENT_RULES = {
     ]
 },
 
+
     "order_status_counts": {
+
         "Required tables": [
-            r"\bfrom\s+orders\s+(?:as\s+)?o\b"
+            r"\borders\b"
         ],
+
         "Required logic": [
-            r"count\s*\(\s*(?:\*|o\.order_id)\s*\)",
-            r"group\s+by\s+o\.order_status"
+            r"count\s*\(\s*(?:\*|(?:distinct\s+)?(?:o\.)?order_id)\s*\)",
+            r"group\s+by\s+(?:o\.)?order_status"
         ]
-    },
+    }
 }
+
 
 
 def validate_by_intent(query, intent):

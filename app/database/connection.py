@@ -93,6 +93,67 @@ except Exception as error:
         f"Could not connect to the ClarifySQL database or inspect its schema: {error}"
     ) from error
 
+# Application-level relationships for the Olist dataset.
+# These relationships were checked during dataset validation.
+# PostgreSQL itself does not currently declare these as FK constraints.
+
+if foreign_keys.empty:
+
+    foreign_keys = pd.DataFrame(
+        [
+            {
+                "table_name": "orders",
+                "column_name": "customer_id",
+                "referenced_table": "customers",
+                "referenced_column": "customer_id"
+            },
+            {
+                "table_name": "order_items",
+                "column_name": "order_id",
+                "referenced_table": "orders",
+                "referenced_column": "order_id"
+            },
+            {
+                "table_name": "order_items",
+                "column_name": "product_id",
+                "referenced_table": "products",
+                "referenced_column": "product_id"
+            },
+            {
+                "table_name": "order_items",
+                "column_name": "seller_id",
+                "referenced_table": "sellers",
+                "referenced_column": "seller_id"
+            },
+            {
+                "table_name": "payments",
+                "column_name": "order_id",
+                "referenced_table": "orders",
+                "referenced_column": "order_id"
+            },
+            {
+                "table_name": "reviews",
+                "column_name": "order_id",
+                "referenced_table": "orders",
+                "referenced_column": "order_id"
+            },
+            {
+                "table_name": "products",
+                "column_name": "product_category_name",
+                "referenced_table": "product_categories",
+                "referenced_column": "product_category_name"
+            }
+        ],
+        columns=[
+            "table_name",
+            "column_name",
+            "referenced_table",
+            "referenced_column"
+        ]
+    )
+
+
+
 if schema_info.empty:
     reader_engine.dispose()
     raise RuntimeError(
