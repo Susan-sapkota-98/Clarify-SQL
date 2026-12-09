@@ -1622,11 +1622,13 @@ Do not include explanations outside the JSON.
 INTENT_RULES = {
 
     "category_sales": {
+        
         "Required tables": [
-            r"\bfrom\s+orders\s+(?:as\s+)?o\b",
-            r"\bjoin\s+order_items\s+(?:as\s+)?oi\b",
-            r"\bjoin\s+products\s+(?:as\s+)?p\b"
+            r"\b(?:from|join)\s+orders\s+(?:as\s+)?o\b",
+            r"\b(?:from|join)\s+order_items\s+(?:as\s+)?oi\b",
+            r"\b(?:from|join)\s+products\s+(?:as\s+)?p\b"
         ],
+
         "Required logic": [
             r"sum\s*\(\s*oi\.price\s*\)",
             r"p\.product_category_name\s+is\s+not\s+null",
@@ -1803,7 +1805,7 @@ def validate_by_intent(query, intent):
                 r"count\s*\(\s*distinct\s+order_id\s*\)",
                 r"\bdelivered_orders\b",
                 r"group\s+by",
-                r"order\s+by\s+avg_delivery_days\s+desc"
+                r"order\s+by\s+(?:avg_delivery_days|avg\s*\(\s*delivery_days\s*\))\s+desc"
             ]
         },
 
@@ -2594,6 +2596,15 @@ def run_clarifysql(user_question, max_repairs=2):
                 "sql": query,
                 "repair_attempts": attempt
             }
+
+        if intent == "delivery_performance":
+
+            print("\n========== DELIVERY DEBUG ==========")
+            print("Generated SQL:\n", query)
+            print("Business checks:", checks)
+            print("Filter checks:", filter_checks)
+            print("Failed checks:", failed_checks)
+            print("====================================")
 
         # 6. Validation failed
         print("Validation failed:", failed_checks)
