@@ -673,6 +673,163 @@ def detect_product_metric(question):
     return "unclear"
 
 
+def build_schema_for_intent(intent, user_question=""):
+
+    intent_tables = {
+        "payment_analysis": ["payments"],
+        "category_review_analysis": [
+            "reviews", "orders", "order_items",
+            "products", "product_categories"
+        ],
+        "monthly_order_analysis": ["orders"],
+        "monthly_sales_analysis": ["orders", "order_items"],
+        "delivery_performance": ["orders", "customers"],
+        "customer_geography": ["customers"],
+        "repeat_customers": ["customers", "orders"],
+        "category_sales": ["orders", "order_items", "products"],
+        "seller_sales": ["order_items", "sellers"],
+        "order_status_counts": ["orders"],
+        "top_products": ["order_items"]
+    }
+
+    all_tables = [
+        "customers", "orders", "order_items", "payments",
+        "products", "product_categories", "reviews", "sellers"
+    ]
+
+    selected_tables = list(intent_tables.get(intent, all_tables))
+
+    # Delivered-only seller and product queries need orders.
+    normalized_question = normalize_question(user_question)
+
+    if (
+        intent in {"seller_sales", "top_products"}
+        and re.search(r"\bdelivered\b", normalized_question)
+        and "orders" not in selected_tables
+    ):
+        selected_tables.append("orders")
+
+    selected_set = set(selected_tables)
+
+    lines = schema_context.splitlines()
+
+    # Database name
+    database_header = next(
+        (line for line in lines if line.startswith("DATABASE:")),
+        "DATABASE: clarify_sql"
+    )
+
+    # Extract individual table definitions
+    table_pattern = re.compile(
+        r"(?ms)^TABLE:\s+(\w+)\s*\n(.*?)(?=^TABLE:\s+|^FOREIGN KEY RELATIONSHIPS:|^BUSINESS RULES:|\Z)"
+    )
+
+    table_blocks = {}
+
+    for match in table_pattern.finditer(schema_context):
+
+        table_name = match.group(1)
+
+        table_blocks[table_name] = (
+            f"TABLE: {table_name}\n{match.group(2).strip()}"
+        )
+
+    # Extract foreign-key relationships
+    fk_section = ""
+
+    if "FOREIGN KEY RELATIONSHIPS:" in schema_context:
+
+        fk_section = schema_context.split(
+            "FOREIGN KEY RELATIONSHIPS:", 1
+        )[1].split("BUSINESS RULES:", 1)[0]
+
+    selected_relationships = []
+
+    for line in fk_section.splitlines():
+
+        match = re.search(
+            r"-\s*(\w+)\.\w+\s+REFERENCES\s+(\w+)\.",
+            line
+        )
+
+        if not match:
+            continue
+
+        source_table, target_table = match.groups()
+
+        if source_table in selected_set and target_table in selected_set:
+            selected_relationships.append(line.strip())
+
+    # Reviews and order_items share orders.order_id.
+    if intent == "category_review_analysis":
+
+        selected_relationships.append(
+            "- reviews.order_id and order_items.order_id "
+            "can be joined directly using order_id because "
+            "both reference orders.order_id."
+        )
+
+    # Include relevant business rules
+    business_section = ""
+
+    if "BUSINESS RULES:" in schema_context:
+
+        business_section = schema_context.split(
+            "BUSINESS RULES:", 1
+        )[1]
+
+    relevant_business_rules = []
+
+    for line in business_section.splitlines():
+
+        if not line.strip():
+            continue
+
+        if (
+            "order_items" in selected_set
+            and "order_items" in line
+        ):
+            relevant_business_rules.append(line.strip())
+
+        elif (
+            "customers" in selected_set
+            and "customer_unique_id" in line
+        ):
+            relevant_business_rules.append(line.strip())
+
+        elif (
+            selected_set.intersection(
+                {"products", "product_categories"}
+            )
+            and "product_category_name" in line
+        ):
+            relevant_business_rules.append(line.strip())
+
+    # Build selected schema
+    output = [database_header, ""]
+
+    for table in selected_tables:
+
+        if table in table_blocks:
+
+            output.append(table_blocks[table])
+            output.append("")
+
+    output.append("FOREIGN KEY RELATIONSHIPS:")
+
+    if selected_relationships:
+        output.extend(selected_relationships)
+    else:
+        output.append("- No JOIN relationship required.")
+
+    output.append("")
+    output.append("BUSINESS RULES:")
+
+    output.extend(relevant_business_rules)
+
+    return "\n".join(output)
+
+
 def build_sql_prompt(
     user_question,
     clarification_history=None,
@@ -707,6 +864,11 @@ def build_sql_prompt(
 
     # 2. Detect current intent
     intent = detect_query_intent(user_question)
+    
+    selected_schema = build_schema_for_intent(
+    intent,
+    user_question
+)
 
     # 3. Prepare product metric instructions
 
@@ -962,83 +1124,59 @@ total_sales
 
 
         # Q20: Delivery performance
+
         "delivery_performance": """
 DELIVERY PERFORMANCE ANALYSIS:
 
-Create a CTE named delivery_records.
+Generate the SQL using the exact structure below.
+Do not change the CTE structure or move clauses.
 
-INSIDE THE CTE:
-
-- Use orders AS o.
-- Join customers AS c using:
-  o.customer_id = c.customer_id
-- Select c.customer_state.
-- Select o.order_id.
-
-Calculate delivery_days using exactly:
-
-EXTRACT(
-    EPOCH FROM (
-        o.order_delivered_customer_date
-        - o.order_purchase_timestamp
-    )
-) / 86400.0 AS delivery_days
-
-Apply these filters:
-
-- o.order_status = 'delivered'
-- o.order_purchase_timestamp IS NOT NULL
-- o.order_delivered_customer_date IS NOT NULL
+WITH delivery_records AS (
+    SELECT
+        c.customer_state,
+        o.order_id,
+        EXTRACT(
+            EPOCH FROM (
+                o.order_delivered_customer_date
+                - o.order_purchase_timestamp
+            )
+        ) / 86400.0 AS delivery_days
+    FROM orders AS o
+    JOIN customers AS c
+        ON o.customer_id = c.customer_id
+    WHERE o.order_status = 'delivered'
+      AND o.order_purchase_timestamp IS NOT NULL
+      AND o.order_delivered_customer_date IS NOT NULL
+)
 
 OUTER QUERY:
 
-- Use delivery_records.
-- Group by customer_state.
-
-Calculate average delivery time using exactly:
-
-ROUND(AVG(delivery_days)::numeric, 2)
-AS avg_delivery_days
-
-Calculate delivered orders using exactly:
-
-COUNT(DISTINCT order_id) AS delivered_orders
-
-IMPORTANT SORTING RULE:
-
-- avg_delivery_days is already a calculated output alias.
-- Sort using exactly:
-
+SELECT
+    customer_state,
+    ROUND(AVG(delivery_days)::numeric, 2)
+        AS avg_delivery_days,
+    COUNT(DISTINCT order_id) AS delivered_orders
+FROM delivery_records
+GROUP BY customer_state
 ORDER BY avg_delivery_days DESC
+LIMIT 10;
 
-- Do NOT use:
-  ORDER BY AVG(avg_delivery_days) DESC
+IMPORTANT RULES:
 
-- Do NOT use:
-  ORDER BY AVG(delivery_days) DESC
+1. The CTE must contain exactly ONE SELECT statement.
+2. All three columns must be inside the CTE SELECT list.
+3. Do not put SELECT after WHERE.
+4. Do not put a comma before EXTRACT.
+5. Do not put GROUP BY or ORDER BY inside the CTE.
+6. The outer query must read FROM delivery_records.
+7. Group only by customer_state.
+8. Use COUNT(DISTINCT order_id) for delivered orders.
+9. Sort using ORDER BY avg_delivery_days DESC.
+10. Do not use ORDER BY AVG(delivery_days).
+11. Use actual customer delivery date, not estimated delivery date.
+12. Do not add unnecessary tables, filters, or joins.
 
-- Do NOT apply another aggregate function to
-  avg_delivery_days.
-- Sort by the calculated average delivery time,
-  with the longest delivery time first.
-
-LIMIT:
-
-- Return the top 10 customer states by default.
-- Do not remove the LIMIT 10 unless the user requests
-  a different number of results.
-
-IMPORTANT:
-
-- Measure elapsed days from purchase to actual
-  customer delivery.
-- Do not use estimated delivery dates.
-- Do not divide the average by 86400 a second time.
-- Do not include non-delivered orders.
-- Do not invent additional filters or joins.
-
-EXPECTED OUTPUT COLUMNS:
-
+Expected output columns:
 customer_state,
 avg_delivery_days,
 delivered_orders
@@ -1096,7 +1234,7 @@ DETECTED INTENT:
 {intent}
 
 DATABASE SCHEMA:
-{schema_context}
+{selected_schema}
 
 
 GENERAL RULES:
