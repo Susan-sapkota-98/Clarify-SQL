@@ -26,6 +26,40 @@ from app.database.connection import (
 
 MODEL_NAME = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 
+def log_ollama_performance(stage, response):
+
+    duration_fields = [
+        "total_duration",
+        "load_duration",
+        "prompt_eval_duration",
+        "eval_duration"
+    ]
+
+    count_fields = [
+        "prompt_eval_count",
+        "eval_count"
+    ]
+
+    print(f"\n========== {stage} PERFORMANCE ==========")
+
+    for field in duration_fields:
+
+        value = getattr(response, field, None)
+
+        if value is not None:
+            seconds = value / 1_000_000_000
+            print(f"{field}: {seconds:.3f} seconds")
+
+    for field in count_fields:
+
+        value = getattr(response, field, None)
+
+        if value is not None:
+            print(f"{field}: {value} tokens")
+
+    print("==========================================")
+
+
 
 
 
@@ -933,13 +967,15 @@ DELIVERY PERFORMANCE ANALYSIS:
 
 Create a CTE named delivery_records.
 
-Inside the CTE:
+INSIDE THE CTE:
 
 - Use orders AS o.
-- Join customers AS c using customer_id.
+- Join customers AS c using:
+  o.customer_id = c.customer_id
 - Select c.customer_state.
 - Select o.order_id.
-- Calculate delivery_days using:
+
+Calculate delivery_days using exactly:
 
 EXTRACT(
     EPOCH FROM (
@@ -950,39 +986,64 @@ EXTRACT(
 
 Apply these filters:
 
-o.order_status = 'delivered'
-o.order_purchase_timestamp IS NOT NULL
-o.order_delivered_customer_date IS NOT NULL
+- o.order_status = 'delivered'
+- o.order_purchase_timestamp IS NOT NULL
+- o.order_delivered_customer_date IS NOT NULL
 
-In the outer query:
+OUTER QUERY:
 
 - Use delivery_records.
 - Group by customer_state.
-- Calculate:
+
+Calculate average delivery time using exactly:
 
 ROUND(AVG(delivery_days)::numeric, 2)
 AS avg_delivery_days
 
-- Calculate:
+Calculate delivered orders using exactly:
 
 COUNT(DISTINCT order_id) AS delivered_orders
 
-- Sort by avg_delivery_days DESC.
-- Return top 10 customer states by default.
+IMPORTANT SORTING RULE:
 
-Important:
+- avg_delivery_days is already a calculated output alias.
+- Sort using exactly:
 
-- Measure elapsed days from purchase to actual customer delivery.
+ORDER BY avg_delivery_days DESC
+
+- Do NOT use:
+  ORDER BY AVG(avg_delivery_days) DESC
+
+- Do NOT use:
+  ORDER BY AVG(delivery_days) DESC
+
+- Do NOT apply another aggregate function to
+  avg_delivery_days.
+- Sort by the calculated average delivery time,
+  with the longest delivery time first.
+
+LIMIT:
+
+- Return the top 10 customer states by default.
+- Do not remove the LIMIT 10 unless the user requests
+  a different number of results.
+
+IMPORTANT:
+
+- Measure elapsed days from purchase to actual
+  customer delivery.
 - Do not use estimated delivery dates.
 - Do not divide the average by 86400 a second time.
 - Do not include non-delivered orders.
+- Do not invent additional filters or joins.
 
-Expected output columns:
+EXPECTED OUTPUT COLUMNS:
 
 customer_state,
 avg_delivery_days,
 delivered_orders
 """,
+
 
         # Q21: Customer geography
         "customer_geography": """
@@ -1322,6 +1383,11 @@ def generate_with_llm(user_question, clarification_history=None):
         }
     )
 
+    log_ollama_performance(
+    "SQL GENERATION",
+    response
+    )
+
     return response.message.content
 
 
@@ -1335,6 +1401,27 @@ def repair_sql_with_llm(query, failed_checks, user_question=""):
     correction_rules = []
 
     question_lower = user_question.lower()
+
+    # Deterministic repair for delivery-performance sorting
+    if (
+        detect_query_intent(user_question) == "delivery_performance"
+        and "Business rule 15" in failed_checks
+    ):
+
+        corrected_query, replacements = re.subn(
+            r"order\s+by\s+avg\s*\(\s*avg_delivery_days\s*\)\s+desc",
+            "ORDER BY avg_delivery_days DESC",
+            query,
+            count=1,
+            flags=re.IGNORECASE
+        )
+
+        if replacements:
+            return json.dumps({
+                "status": "ready",
+                "sql": corrected_query
+            })
+
 
     # Deterministic repair for Top Products queries
     if detect_query_intent(user_question) == "top_products":
@@ -1614,6 +1701,11 @@ Do not include explanations outside the JSON.
         options={
             "temperature": 0
         }
+    )
+
+    log_ollama_performance(
+        "SQL REPAIR",
+        response
     )
 
     return response.message.content
