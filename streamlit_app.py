@@ -1,4 +1,4 @@
-"""Streamlit user interface for ClarifySQL."""
+
 
 from __future__ import annotations
 

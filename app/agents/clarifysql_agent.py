@@ -64,9 +64,16 @@ def detect_ambiguity(question):
 
     metric_words = [
         "sales", "revenue", "orders",
-        "order items", "quantity",
-        "review", "reviews", "review score", "review scores",
-        "rating", "ratings", "average review score", "average rating"
+        "order item", "order items",
+        "orders item", "orders items",
+        "order-item frequency", "order item frequency",
+        "distinct order", "distinct orders",
+        "number of distinct orders",
+        "quantity",
+        "review", "reviews",
+        "review score", "review scores",
+        "rating", "ratings",
+        "average review score", "average rating"
     ]
 
     if (
@@ -204,18 +211,34 @@ def validate_clarification(ambiguity_type, answer):
 
         return any(word in answer for word in valid_words)
 
-    # 2. Ranking metric clarification
+# 2. Ranking metric clarification
     elif ambiguity_type == "metric":
 
         valid_words = [
             "sales", "revenue",
             "total sales value",
-            "order item records",
-            "order item frequency",
+
+            "order item",
             "order items",
-            "number of orders",
+            "orders item",
+            "orders items",
+
+            "order item frequency",
+            "order items frequency",
+            "frequency of order items",
+            "order item records",
+            "number of order items",
+            "count order items",
+            "count of order items",
+
+            "distinct order",
             "distinct orders",
-            "order frequency"
+            "number of distinct order",
+            "unique order",
+            "unique orders",
+            "number of unique orders",
+            "different order",
+            "different orders"
         ]
 
         return any(word in answer for word in valid_words)
@@ -512,7 +535,10 @@ def detect_query_intent(question):
     ]
 
     frequency_words = [
+        "order item",
         "order items",
+        "orders item",
+        "orders items",
         "order-item frequency",
         "frequently ordered",
         "most ordered",
@@ -584,8 +610,12 @@ def detect_product_metric(question):
 
     # 2. Count order-item records
     order_item_words = [
-        "order item records",
+        "orders items",
+        "order item",
         "order items",
+        "orders item",
+        
+        "order item records",
         "order item count",
         "order item counts",
         "number of order items",
