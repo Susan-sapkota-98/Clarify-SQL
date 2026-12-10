@@ -689,7 +689,11 @@ def build_schema_for_intent(intent, user_question=""):
         "category_sales": ["orders", "order_items", "products"],
         "seller_sales": ["order_items", "sellers"],
         "order_status_counts": ["orders"],
-        "top_products": ["order_items"]
+        "top_products": [
+            "order_items",
+            "products",
+            "product_categories"
+        ]
     }
 
     all_tables = [
@@ -875,54 +879,95 @@ def build_sql_prompt(
     if product_metric == "order_items":
 
         product_metric_instructions = """
-Use order_items AS oi.
+            Use order_items AS oi.
 
-Select oi.product_id.
+            Select oi.product_id.
 
-Count order-item records using COUNT(*).
+            Count order-item records using COUNT(*).
 
-Use total_order_items as the result column.
+            Use total_order_items as the result column.
 
-Group by oi.product_id.
+            Group by oi.product_id.
 
-Order by total_order_items DESC.
-"""
+            Order by total_order_items DESC.
+        """
 
     elif product_metric == "distinct_orders":
 
         product_metric_instructions = """
-Use order_items AS oi.
+            Use order_items AS oi.
 
-Select oi.product_id.
+            Select oi.product_id.
 
-Count different orders using COUNT(DISTINCT oi.order_id).
+            Count different orders using COUNT(DISTINCT oi.order_id).
 
-Use total_orders as the result column.
+            Use total_orders as the result column.
 
-Group by oi.product_id.
+            Group by oi.product_id.
 
-Order by total_orders DESC.
-"""
+            Order by total_orders DESC.
+        """
 
     elif product_metric == "unclear":
 
         product_metric_instructions = """
-The product ranking metric is unclear.
+            The product ranking metric is unclear.
 
-Ask whether the user wants:
+            Ask whether the user wants:
 
-1. Number of order-item records.
-2. Number of distinct orders.
+            1. Number of order-item records.
+            2. Number of distinct orders.
 
-Do not generate SQL until clarified.
-"""
+            Do not generate SQL until clarified.
+        """
 
     else:
 
         product_metric_instructions = """
-Product metric instructions are not applicable
-unless the user asks about product frequency.
-"""
+            Product metric instructions are not applicable
+            unless the user asks about product frequency.
+        """
+
+        # 3.1 Detect additional product display information
+
+    normalized_question = user_question.lower()
+
+    if re.search(r"\b(categories|category)\b", normalized_question):
+
+        product_display_instructions = """
+            Display product categories.
+
+            - Join products AS p using oi.product_id = p.product_id.
+            - Join product_categories AS pc using
+            p.product_category_name = pc.product_category_name.
+            - Select pc.product_category_name_english.
+            - Exclude NULL category names.
+            - Include the category in GROUP BY.
+        """
+
+    elif re.search(r"\b(prices|price)\b", normalized_question):
+
+        product_display_instructions = """
+            Display the average product price.
+
+            - Calculate AVG(oi.price) AS average_price.
+            - Include the price expression in the SELECT clause.
+        """
+
+    elif re.search(r"\b(sales|revenue)\b", normalized_question):
+
+        product_display_instructions = """
+            Display total product sales.
+
+            - Calculate SUM(oi.price) AS total_sales.
+            - Include the sales expression in the SELECT clause.
+        """
+
+    else:
+
+        product_display_instructions = """
+            Display product IDs only, along with the selected ranking metric.
+        """
 
     # 4. Instructions for new query types Q17-Q21
 
@@ -1327,14 +1372,17 @@ the detected product metric:
 
 {product_metric_instructions}
 
+Additional product display instructions:
+
+{product_display_instructions}
 
 Additional rules:
 
 - ALWAYS use order_items AS oi.
 - Use oi.product_id for product grouping.
-- Do NOT join products because product_id already exists
-  in order_items.
-- Do NOT select p.product_id.
+- Join products only when product display instructions require it.
+- Join product_categories only when category information is requested.
+- Do not join unnecessary tables.
 - Do NOT join orders unless delivered orders
   are explicitly requested.
 - If delivered orders are requested, join orders AS o
@@ -1561,15 +1609,16 @@ def repair_sql_with_llm(query, failed_checks, user_question=""):
             })
 
 
+
     # Deterministic repair for Top Products queries
     if detect_query_intent(user_question) == "top_products":
 
         metric = detect_product_metric(user_question)
+        question = user_question.lower()
 
-        delivered_requested = (
-            "delivered" in user_question.lower()
-        )
+        delivered_requested = "delivered" in question
 
+        # Ranking metric
         if metric == "distinct_orders":
             count_expression = (
                 "COUNT(DISTINCT oi.order_id) AS total_orders"
@@ -1588,38 +1637,95 @@ def repair_sql_with_llm(query, failed_checks, user_question=""):
                 "reason": "Unsupported product ranking metric."
             })
 
-        # Build the correct SQL using only required tables
-        if delivered_requested:
+        # Additional display information
+        extra_columns = []
+        extra_joins = ""
+        extra_filters = ""
 
-            corrected_sql = f"""
-                SELECT
-                    oi.product_id,
-                    {count_expression}
-                FROM order_items AS oi
+        if re.search(r"\b(prices|price)\b", question):
+            extra_columns.append(
+                "AVG(oi.price) AS average_price"
+            )
+
+        if re.search(r"\b(sales|revenue)\b", question):
+            extra_columns.append(
+                "SUM(oi.price) AS total_sales"
+            )
+
+        if re.search(r"\b(categories|category)\b", question):
+            extra_columns.append(
+                "pc.product_category_name_english"
+            )
+
+            extra_joins = """
+                JOIN products AS p
+                    ON oi.product_id = p.product_id
+                JOIN product_categories AS pc
+                    ON p.product_category_name =
+                       pc.product_category_name
+            """
+
+            extra_filters = """
+                AND pc.product_category_name_english IS NOT NULL
+            """
+
+        # Build SELECT columns
+        select_columns = [
+            "oi.product_id",
+            count_expression
+        ] + extra_columns
+
+        select_clause = ",\n                    ".join(select_columns)
+
+        # Build optional delivered-order join
+        delivered_join = ""
+        where_clause = ""
+
+        if delivered_requested:
+            delivered_join = """
                 JOIN orders AS o
                     ON oi.order_id = o.order_id
+            """
+            where_clause = """
                 WHERE o.order_status = 'delivered'
-                GROUP BY oi.product_id
-                ORDER BY {sort_column} DESC
-                LIMIT 10
             """
 
-        else:
+        # Add category filter if required
+        if extra_filters:
+            if where_clause:
+                where_clause += extra_filters
+            else:
+                where_clause = (
+                    "WHERE "
+                    + extra_filters.replace("AND ", "", 1)
+                )
 
-            corrected_sql = f"""
-                SELECT
-                    oi.product_id,
-                    {count_expression}
-                FROM order_items AS oi
-                GROUP BY oi.product_id
-                ORDER BY {sort_column} DESC
-                LIMIT 10
-            """
+        group_columns = ["oi.product_id"]
+
+        if "pc.product_category_name_english" in extra_columns:
+            group_columns.append(
+                "pc.product_category_name_english"
+            )
+
+        group_clause = ", ".join(group_columns)
+
+        corrected_sql = f"""
+            SELECT
+                {select_clause}
+            FROM order_items AS oi
+            {delivered_join}
+            {extra_joins}
+            {where_clause}
+            GROUP BY {group_clause}
+            ORDER BY {sort_column} DESC
+            LIMIT 10
+        """
 
         return json.dumps({
             "status": "ready",
             "sql": corrected_sql
         })
+
 
 
     # 2. Fix delivered-order condition
@@ -2108,9 +2214,11 @@ def validate_by_intent(query, intent):
     return all_passed, checks
 
 
-def validate_product_query(query, product_metric):
+
+def validate_product_query(query, product_metric, user_question=""):
 
     query = " ".join(query.lower().split())
+    question = user_question.lower()
 
     checks = {}
 
@@ -2123,17 +2231,14 @@ def validate_product_query(query, product_metric):
     )
 
     checks["Product ID grouping"] = bool(
-        re.search(
-            r"group\s+by\s+oi\.product_id",
-            query
-        )
+        re.search(r"group\s+by\s+oi\.product_id", query)
     )
 
     checks["Top 10 limit"] = bool(
         re.search(r"\blimit\s+10\b", query)
     )
 
-    # Check the selected metric
+    # Ranking metric validation
     if product_metric == "order_items":
 
         checks["Correct count"] = bool(
@@ -2166,7 +2271,44 @@ def validate_product_query(query, product_metric):
     else:
         checks["Supported metric"] = False
 
+    # Additional display validation
+    if re.search(r"\b(prices|price)\b", question):
+
+        checks["Average product price"] = bool(
+            re.search(r"avg\s*\(\s*oi\.price\s*\)", query)
+        )
+
+    elif re.search(r"\b(sales|revenue)\b", question):
+
+        checks["Total product sales"] = bool(
+            re.search(r"sum\s*\(\s*oi\.price\s*\)", query)
+        )
+
+    elif re.search(r"\b(categories|category)\b", question):
+
+        checks["Products join"] = bool(
+            re.search(
+                r"\bjoin\s+products\s+(?:as\s+)?p\b",
+                query
+            )
+        )
+
+        checks["Category table join"] = bool(
+            re.search(
+                r"\bjoin\s+product_categories\s+(?:as\s+)?pc\b",
+                query
+            )
+        )
+
+        checks["English category selected"] = bool(
+            re.search(
+                r"\bpc\.product_category_name_english\b",
+                query
+            )
+        )
+
     return all(checks.values()), checks
+
 
 
 def validate_sql_ast(query):
@@ -2612,6 +2754,7 @@ def execute_validated_query(validation_result):
     query = validation_result["sql"]
     intent = validation_result["intent"]
     product_metric = validation_result.get("product_metric")
+    user_question = validation_result.get("user_question", "")
 
     # 1. Check AST structure
     syntax_valid, message = validate_sql_structure(query)
@@ -2624,7 +2767,7 @@ def execute_validated_query(validation_result):
     if intent == "top_products":
 
         business_valid, checks = validate_product_query(
-            query, product_metric
+            query, product_metric,user_question
         )
 
     else:
@@ -2757,8 +2900,7 @@ def run_clarifysql(user_question, max_repairs=2):
         if intent == "top_products":
 
             business_valid, checks = validate_product_query(
-                query,
-                product_metric
+                query,product_metric,user_question
             )
 
         else:
@@ -2823,6 +2965,7 @@ def run_clarifysql(user_question, max_repairs=2):
                 "status": "validated",
                 "intent": intent,
                 "product_metric": product_metric,
+                "user_question": user_question,
                 "sql": query,
                 "repair_attempts": attempt
             }
