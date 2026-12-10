@@ -537,28 +537,8 @@ def detect_query_intent(question):
         return "seller_sales"
 
 
-    # 9. Product category sales
-    category_words = [
-        "category", "categories",
-        "product group", "product groups",
-        "merchandise group", "merchandise groups",
-        "merchandise category", "merchandise categories"
-    ]
 
-    category_metrics = [
-        "sales", "revenue",
-        "sold", "selling",
-        "most", "highest",
-        "top", "best", "generated",
-        "earnings", "income",
-        "revenue contribution"
-    ]
 
-    if (
-        contains_phrase(question, category_words)
-        and contains_phrase(question, category_metrics)
-    ):
-        return "category_sales"
 
 
     # 10. Top product frequency analysis
@@ -569,10 +549,8 @@ def detect_query_intent(question):
     ]
 
     frequency_words = [
-        "order item",
-        "order items",
-        "orders item",
-        "orders items",
+        "order item", "order items",
+        "orders item", "orders items",
         "order-item frequency",
         "frequently ordered",
         "most ordered",
@@ -610,6 +588,30 @@ def detect_query_intent(question):
         and contains_phrase(question, frequency_words)
     ):
         return "top_products"
+
+
+    # 9. Product category sales
+    category_words = [
+        "category", "categories",
+        "product group", "product groups",
+        "merchandise group", "merchandise groups",
+        "merchandise category", "merchandise categories"
+    ]
+
+    category_metrics = [
+        "sales", "revenue",
+        "sold", "selling",
+        "most", "highest",
+        "top", "best", "generated",
+        "earnings", "income",
+        "revenue contribution"
+    ]
+
+    if (
+        contains_phrase(question, category_words)
+        and contains_phrase(question, category_metrics)
+    ):
+        return "category_sales"
 
 
     # Unsupported question
