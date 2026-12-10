@@ -688,7 +688,7 @@ def build_schema_for_intent(intent, user_question=""):
         "delivery_performance": ["orders", "customers"],
         "customer_geography": ["customers"],
         "repeat_customers": ["customers", "orders"],
-        "category_sales": ["orders", "order_items", "products"],
+        "category_sales": ["orders", "order_items", "products","product_categories"],
         "seller_sales": ["order_items", "sellers"],
         "order_status_counts": ["orders"],
         "top_products": [
@@ -1325,22 +1325,51 @@ GENERAL RULES:
     unless the user explicitly requests it.
 
 
+
 CATEGORY SALES:
 
-When finding product categories by sales:
+When finding product categories by sales, follow these exact rules:
 
-- Use orders AS o.
-- Join order_items AS oi using order_id.
-- Join products AS p using product_id.
-- Use SUM(oi.price) for sales.
-- Use total_sales as the output alias.
-- Group by p.product_category_name.
-- Exclude NULL category names.
+TABLES AND JOINS:
+
+- ALWAYS use order_items AS oi.
+- Join products AS p using:
+  oi.product_id = p.product_id
+- Join product_categories AS pc using:
+  p.product_category_name = pc.product_category_name.
+- Join orders AS o using:
+  oi.order_id = o.order_id.
+
+CATEGORY DISPLAY:
+
+- Select pc.product_category_name_english.
+- Never use p.product_category_name_english.
+- Exclude NULL English category names using:
+  pc.product_category_name_english IS NOT NULL.
+- Group by pc.product_category_name_english.
+
+SALES:
+
+- Calculate sales using exactly:
+  SUM(oi.price) AS total_sales
+- Do not include freight_value.
+- Do not join payments.
+
+ORDER STATUS:
+
+- Apply o.order_status = 'delivered' ONLY when the user requests delivered orders.
+- If the user requests all orders, do not apply any order_status filter.
+- Never assume delivered orders.
+
+RESULT:
+
+- Sort by total_sales DESC.
 - Return top 10 by default.
 
-Only filter order status when the user specifies it.
+Expected output columns:
 
-Do not join payments when calculating product sales.
+product_category_name_english,
+total_sales
 
 
 REPEAT CUSTOMER ANALYSIS:
@@ -1960,17 +1989,20 @@ Do not include explanations outside the JSON.
 INTENT_RULES = {
 
     "category_sales": {
-        
+
         "Required tables": [
             r"\b(?:from|join)\s+orders\s+(?:as\s+)?o\b",
             r"\b(?:from|join)\s+order_items\s+(?:as\s+)?oi\b",
-            r"\b(?:from|join)\s+products\s+(?:as\s+)?p\b"
+            r"\bjoin\s+products\s+(?:as\s+)?p\b",
+            r"\bjoin\s+product_categories\s+(?:as\s+)?pc\b"
         ],
 
         "Required logic": [
             r"sum\s*\(\s*oi\.price\s*\)",
-            r"p\.product_category_name\s+is\s+not\s+null",
-            r"group\s+by\s+p\.product_category_name"
+            r"oi\.product_id\s*=\s*p\.product_id",
+            r"p\.product_category_name\s*=\s*pc\.product_category_name",
+            r"pc\.product_category_name_english\s+is\s+not\s+null",
+            r"group\s+by\s+pc\.product_category_name_english"
         ]
     },
 

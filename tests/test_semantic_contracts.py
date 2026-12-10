@@ -216,16 +216,18 @@ CASES = [
         "metric": None,
         "question": "Show category sales for delivered orders only.",
         "sql": """
-        SELECT p.product_category_name,
+        SELECT pc.product_category_name_english,
                SUM(oi.price) AS total_sales
         FROM order_items AS oi
         JOIN products AS p
             ON oi.product_id = p.product_id
+        JOIN product_categories AS pc
+            ON p.product_category_name = pc.product_category_name
         JOIN orders AS o
             ON oi.order_id = o.order_id
         WHERE o.order_status = 'delivered'
-          AND p.product_category_name IS NOT NULL
-        GROUP BY p.product_category_name
+          AND pc.product_category_name_english IS NOT NULL
+        GROUP BY pc.product_category_name_english
         ORDER BY total_sales DESC
         LIMIT 10
         """
@@ -260,6 +262,60 @@ CASES = [
         LIMIT 10
         """
     },
+
+    {
+        "name": "Top Products - Average Price",
+        "intent": "top_products",
+        "metric": "order_items",
+        "question": "Show the best products by order-item frequency with average prices.",
+        "sql": """
+        SELECT oi.product_id,
+               COUNT(*) AS total_order_items,
+               AVG(oi.price) AS average_price
+        FROM order_items AS oi
+        GROUP BY oi.product_id
+        ORDER BY total_order_items DESC
+        LIMIT 10
+        """
+    },
+
+    {
+        "name": "Top Products - Categories",
+        "intent": "top_products",
+        "metric": "order_items",
+        "question": "Show the best products by order-item frequency with categories.",
+        "sql": """
+        SELECT oi.product_id,
+               COUNT(*) AS total_order_items,
+               pc.product_category_name_english
+        FROM order_items AS oi
+        JOIN products AS p
+            ON oi.product_id = p.product_id
+        JOIN product_categories AS pc
+            ON p.product_category_name = pc.product_category_name
+        WHERE pc.product_category_name_english IS NOT NULL
+        GROUP BY oi.product_id, pc.product_category_name_english
+        ORDER BY total_order_items DESC
+        LIMIT 10
+        """
+    },
+
+    {
+        "name": "Top Products - Sales",
+        "intent": "top_products",
+        "metric": "order_items",
+        "question": "Show the best products by order-item frequency with sales information.",
+        "sql": """
+        SELECT oi.product_id,
+               COUNT(*) AS total_order_items,
+               SUM(oi.price) AS total_sales
+        FROM order_items AS oi
+        GROUP BY oi.product_id
+        ORDER BY total_order_items DESC
+        LIMIT 10
+        """
+    },
+
 ]
 
 
@@ -282,7 +338,8 @@ def test_semantic_sql_contract(case):
     if intent == "top_products":
         business_valid, checks = validate_product_query(
             query,
-            case["metric"]
+            case["metric"],
+            case["question"]
         )
     else:
         business_valid, checks = validate_by_intent(
