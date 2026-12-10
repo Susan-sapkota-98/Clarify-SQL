@@ -1,9 +1,9 @@
 test_name,expected_intent,actual_intent,backend_status,intent_match,reference_match,actual_rows,reference_rows,repair_attempts,latency_seconds,details
-Payment Analysis,payment_analysis,payment_analysis,success,True,True,5,5,0,5.13,Generated results match reference results.
-Repeat Customers,repeat_customers,repeat_customers,success,True,True,2997,2997,0,7.44,Generated results match reference results.
-Delivery Performance,delivery_performance,delivery_performance,success,True,True,10,10,0,17.48,Generated results match reference results.
-Monthly Sales - Delivered,monthly_sales_analysis,monthly_sales_analysis,success,True,True,23,23,1,21.71,Generated results match reference results.
-Category Sales - Delivered,category_sales,category_sales,success,True,True,10,10,1,21.59,Generated results match reference results.
-Seller Sales - Delivered,seller_sales,seller_sales,success,True,True,10,10,1,18.17,Generated results match reference results.
-Top Products - Order Items,top_products,top_products,success,True,True,10,10,0,4.98,Generated results match reference results.
-Top Products - Distinct Orders,top_products,top_products,success,True,True,10,10,0,5.44,Generated results match reference results.
+Payment Analysis,payment_analysis,payment_analysis,success,True,True,5,5,0,7.16,Generated results match reference results.
+Repeat Customers,repeat_customers,repeat_customers,success,True,True,2997,2997,0,7.79,Generated results match reference results.
+Delivery Performance,delivery_performance,delivery_performance,success,True,True,10,10,0,17.27,Generated results match reference results.
+Monthly Sales - Delivered,monthly_sales_analysis,monthly_sales_analysis,success,True,True,23,23,1,21.7,Generated results match reference results.
+Category Sales - Delivered,category_sales,category_sales,success,True,True,10,10,1,8.6,Generated results match reference results.
+Seller Sales - Delivered,seller_sales,seller_sales,success,True,True,10,10,1,17.93,Generated results match reference results.
+Top Products - Order Items,top_products,top_products,success,True,True,10,10,0,23.12,Generated results match reference results.
+Top Products - Distinct Orders,top_products,top_products,success,True,True,10,10,0,25.1,Generated results match reference results.

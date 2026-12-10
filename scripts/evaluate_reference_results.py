@@ -106,16 +106,19 @@ CASES = [
         "expected_intent": "category_sales",
         "reference_sql": """
             SELECT
-                p.product_category_name,
+                pc.product_category_name_english,
                 SUM(oi.price) AS total_sales
             FROM order_items AS oi
             JOIN products AS p
                 ON oi.product_id = p.product_id
+            JOIN product_categories AS pc
+                ON p.product_category_name =
+                   pc.product_category_name
             JOIN orders AS o
                 ON oi.order_id = o.order_id
             WHERE o.order_status = 'delivered'
-              AND p.product_category_name IS NOT NULL
-            GROUP BY p.product_category_name
+              AND pc.product_category_name_english IS NOT NULL
+            GROUP BY pc.product_category_name_english
             ORDER BY total_sales DESC
             LIMIT 10
         """,
