@@ -1639,6 +1639,54 @@ def repair_sql_with_llm(query, failed_checks, user_question=""):
                 "sql": corrected_query
             })
 
+    
+    # Deterministic repair for Category Sales queries
+    if (
+        detect_query_intent(user_question) == "category_sales"
+        and any(
+            check.startswith("Required table")
+            or check.startswith("Business rule")
+            for check in failed_checks
+        )
+    ):
+
+        question = user_question.lower()
+
+        where_conditions = [
+            "pc.product_category_name_english IS NOT NULL"
+        ]
+
+        if re.search(r"\bdelivered\b", question):
+            where_conditions.append(
+                "o.order_status = 'delivered'"
+            )
+
+        where_clause = " AND ".join(where_conditions)
+
+        corrected_sql = f"""
+            SELECT
+                pc.product_category_name_english,
+                SUM(oi.price) AS total_sales
+            FROM order_items AS oi
+            JOIN products AS p
+                ON oi.product_id = p.product_id
+            JOIN product_categories AS pc
+                ON p.product_category_name =
+                   pc.product_category_name
+            JOIN orders AS o
+                ON oi.order_id = o.order_id
+            WHERE {where_clause}
+            GROUP BY pc.product_category_name_english
+            ORDER BY total_sales DESC
+            LIMIT 10
+        """
+
+        return json.dumps({
+            "status": "ready",
+            "sql": corrected_sql
+        })
+
+
 
 
     # Deterministic repair for Top Products queries
