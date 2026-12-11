@@ -335,6 +335,7 @@ Results are saved to `reports/reference_result_evaluation.csv`.
 
 ## Author
 
+**Susan Sapkota** 
 
 GitHub: https://github.com/Susan-sapkota-98
 
