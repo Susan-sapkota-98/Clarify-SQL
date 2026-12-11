@@ -1076,6 +1076,19 @@ IMPORTANT TIME PERIOD RULES:
 
 - If the user says "all available months", return ALL available months.
 - Do NOT use LIMIT when the user requests all available months.
+- If the user requests the last N months, anchor the period to the
+  latest available order_purchase_timestamp in the orders table,
+  NOT CURRENT_DATE.
+- Identify the requested number of months as integer N.
+- Replace N with its actual numeric value in the generated SQL.
+- Calculate the lower bound using:
+  DATE_TRUNC('month', (SELECT MAX(order_purchase_timestamp) FROM orders))
+  - (N - 1) * INTERVAL '1 month'
+- Example: last 12 months means 11 * INTERVAL '1 month'.
+- Calculate the exclusive upper bound using:
+  DATE_TRUNC('month', (SELECT MAX(order_purchase_timestamp) FROM orders))
+  + INTERVAL '1 month'
+- Apply both bounds to o.order_purchase_timestamp.
 - If the user specifies a particular year or date range, apply the requested time filter.
 - Never silently restrict the results to 10 months when the user explicitly requests all months.
 
@@ -1128,6 +1141,24 @@ DATE_TRUNC(
 - Return ALL available months by default.
 - Do NOT add LIMIT unless the user explicitly requests
   a limited number of months.
+
+TIME PERIOD RULES:
+
+- If the user requests the last N months, anchor the period
+  to the latest available order_purchase_timestamp in orders,
+  NOT CURRENT_DATE.
+- Identify the requested number of months as integer N.
+- Replace N with its actual numeric value in the generated SQL.
+- Calculate the lower bound using:
+  DATE_TRUNC('month', (SELECT MAX(order_purchase_timestamp) FROM orders))
+  - (N - 1) * INTERVAL '1 month'
+- Example: last 12 months means 11 * INTERVAL '1 month'.
+- Calculate the exclusive upper bound using:
+  DATE_TRUNC('month', (SELECT MAX(order_purchase_timestamp) FROM orders))
+  + INTERVAL '1 month'
+- Apply both bounds to o.order_purchase_timestamp.
+- If the user specifies a particular year or date range,
+  apply the requested time filter.
 
 ORDER STATUS RULES:
 
@@ -2144,7 +2175,7 @@ def validate_by_intent(query, intent):
                 r"\bpurchase_month\b",
                 r"count\s*\(\s*\*\s*\)",
                 r"\btotal_orders\b",
-                r"group\s+by\s+date_trunc",
+                r"group\s+by\s+(?:date_trunc|purchase_month)",
                 r"order\s+by\s+total_orders\s+desc"
             ]
         },
