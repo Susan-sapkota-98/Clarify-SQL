@@ -2196,7 +2196,7 @@ def validate_by_intent(query, intent):
                 r"\bpurchase_month\b",
                 r"sum\s*\(\s*(?:oi\.)?price\s*\)",
                 r"\btotal_sales\b",
-                r"group\s+by\s+date_trunc",
+                r"group\s+by\s+(?:date_trunc|purchase_month)",
                 r"order\s+by\s+purchase_month(?:\s+asc)?"
             ]
         },
