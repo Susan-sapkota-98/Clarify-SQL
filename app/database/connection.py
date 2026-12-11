@@ -29,7 +29,7 @@ reader_url = URL.create(
     database=os.getenv("DB_NAME"),
 )
 
-reader_engine = create_engine(reader_url, pool_pre_ping=True)
+reader_engine = create_engine(reader_url, pool_pre_ping=True, connect_args={"sslmode": "require"})
 
 SCHEMA_QUERY = """
 SELECT table_name, column_name, data_type, is_nullable
