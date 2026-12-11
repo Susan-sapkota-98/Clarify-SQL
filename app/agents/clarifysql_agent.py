@@ -29,40 +29,37 @@ LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama").lower()
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
-def log_ollama_performance(stage, response):
+def chat_with_llm(prompt, stage):
+    if LLM_PROVIDER == "groq":
+        client = Groq()
+        response = client.chat.completions.create(
+            model=GROQ_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            temperature=0,
+            max_completion_tokens=4096,
+        )
+        content = response.choices[0].message.content
 
-    duration_fields = [
-        "total_duration",
-        "load_duration",
-        "prompt_eval_duration",
-        "eval_duration"
-    ]
+    elif LLM_PROVIDER == "ollama":
+        response = ollama.chat(
+            model=OLLAMA_MODEL,
+            messages=[{"role": "user", "content": prompt}],
+            format="json",
+            options={"temperature": 0},
+        )
+        content = response.message.content
 
-    count_fields = [
-        "prompt_eval_count",
-        "eval_count"
-    ]
+    else:
+        raise ValueError(
+            f"Unsupported LLM_PROVIDER: {LLM_PROVIDER}"
+        )
 
-    print(f"\n========== {stage} PERFORMANCE ==========")
+    print(f"\n========== {stage} COMPLETE ==========")
+    print(f"Provider: {LLM_PROVIDER}")
+    print("======================================")
 
-    for field in duration_fields:
-
-        value = getattr(response, field, None)
-
-        if value is not None:
-            seconds = value / 1_000_000_000
-            print(f"{field}: {seconds:.3f} seconds")
-
-    for field in count_fields:
-
-        value = getattr(response, field, None)
-
-        if value is not None:
-            print(f"{field}: {value} tokens")
-
-    print("==========================================")
-
-
+    return content
 
 
 
@@ -1588,27 +1585,12 @@ def generate_with_llm(user_question, clarification_history=None):
         product_metric
     )
 
-    # Send prompt to Qwen
-    response = ollama.chat(
-        model=MODEL_NAME,
-        messages=[
-            {
-                "role": "user",
-                "content": prompt_text
-            }
-        ],
-        format="json",
-        options={
-            "temperature": 0
-        }
+    response = chat_with_llm(
+        prompt_text,
+        "SQL GENERATION"
     )
 
-    log_ollama_performance(
-    "SQL GENERATION",
-    response
-    )
-
-    return response.message.content
+    return response
 
 
 def repair_sql_with_llm(query, failed_checks, user_question=""):
@@ -2014,27 +1996,13 @@ Do not include Markdown code fences.
 Do not include explanations outside the JSON.
 """
 
-    # 10. Send repair request to Qwen
-    response = ollama.chat(
-        model=MODEL_NAME,
-        messages=[
-            {
-                "role": "user",
-                "content": repair_prompt
-            }
-        ],
-        format="json",
-        options={
-            "temperature": 0
-        }
+
+    response = chat_with_llm(
+        repair_prompt,
+        "SQL REPAIR"
     )
 
-    log_ollama_performance(
-        "SQL REPAIR",
-        response
-    )
-
-    return response.message.content
+    return response
 
 
 INTENT_RULES = {
