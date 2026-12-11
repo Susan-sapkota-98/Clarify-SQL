@@ -13,7 +13,9 @@ st.set_page_config(
 
 try:
     from app.agents.clarifysql_agent import (
-        MODEL_NAME,
+        LLM_PROVIDER,
+        GROQ_MODEL,
+        OLLAMA_MODEL,
         process_clarification_turn,
     )
     from app.database.connection import check_database_connection
@@ -55,7 +57,10 @@ with st.sidebar:
         st.error("Database connection issue")
         st.caption(database_message)
 
-    st.info(f"Local LLM: `{MODEL_NAME}`")
+    if LLM_PROVIDER == "groq":
+        st.info(f"Cloud LLM: `{GROQ_MODEL}`")
+    else:
+        st.info(f"Local LLM: `{OLLAMA_MODEL}`")
     st.caption("SQL execution uses the configured read-only PostgreSQL role.")
 
     if st.button("Clear conversation", use_container_width=True):
