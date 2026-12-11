@@ -5,3 +5,5 @@ psycopg[binary]>=3.2
 python-dotenv>=1.0
 sqlglot>=25.0
 ollama>=0.4
+
+groq==1.7.0

@@ -11,6 +11,7 @@ import os
 import re
 
 import ollama
+from groq import Groq
 import pandas as pd
 import sqlglot
 from sqlglot import exp
@@ -24,7 +25,9 @@ from app.database.connection import (
     schema_context,
 )
 
-MODEL_NAME = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama").lower()
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
 def log_ollama_performance(stage, response):
 
