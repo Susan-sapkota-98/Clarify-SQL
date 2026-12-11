@@ -5,6 +5,27 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+import os
+
+# Load Streamlit Cloud secrets before importing the backend.
+try:
+    for key in (
+        "LLM_PROVIDER",
+        "GROQ_API_KEY",
+        "GROQ_MODEL",
+        "OLLAMA_MODEL",
+        "READONLY_DB_USER",
+        "READONLY_DB_PASSWORD",
+        "DB_HOST",
+        "DB_PORT",
+        "DB_NAME",
+    ):
+        if key in st.secrets:
+            os.environ[key] = str(st.secrets[key])
+except Exception:
+    # Local development uses the project's .env file.
+    pass
+
 st.set_page_config(
     page_title="ClarifySQL",
     page_icon="🧠",
