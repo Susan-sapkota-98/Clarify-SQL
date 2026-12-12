@@ -2590,6 +2590,68 @@ def validate_joins_ast(query):
 
             aliases[table.alias_or_name.lower()] = table_name
 
+        # Step 2.1: Map CTE aliases
+        cte_aliases = {}
+
+        for table in parsed.find_all(exp.Table):
+
+            table_name = table.name.lower()
+
+            if table_name in cte_names:
+                cte_aliases[table.alias_or_name.lower()] = table_name
+
+        # Step 2.2: Map CTE output columns to their source columns
+        cte_column_sources = {}
+
+        for cte in parsed.find_all(exp.CTE):
+
+            cte_name = cte.alias_or_name.lower()
+            cte_query = cte.this
+
+            if not isinstance(cte_query, exp.Select):
+                continue
+
+            cte_alias = cte.args.get("alias")
+            explicit_columns = (
+                (cte_alias.args.get("columns") or [])
+                if cte_alias
+                else []
+            )
+
+            for index, expression in enumerate(cte_query.expressions):
+
+                if index < len(explicit_columns):
+                    output_name = explicit_columns[index].name.lower()
+
+                elif isinstance(expression, exp.Alias):
+                    output_name = expression.alias.lower()
+
+                elif isinstance(expression, exp.Column):
+                    output_name = expression.name.lower()
+
+                else:
+                    continue
+
+                source_expression = (
+                    expression.this
+                    if isinstance(expression, exp.Alias)
+                    else expression
+                )
+
+                if not isinstance(source_expression, exp.Column):
+                    continue
+
+                source_alias = source_expression.table.lower()
+                source_table = aliases.get(source_alias)
+
+                if source_table:
+                    cte_column_sources.setdefault(
+                        cte_name, {}
+                    )[output_name] = (
+                        source_table,
+                        source_expression.name.lower()
+                    )
+
         # Step 3: Build direct foreign-key relationships
         allowed_joins = set()
 
@@ -2663,18 +2725,36 @@ def validate_joins_ast(query):
                 left_table = aliases.get(left_alias)
                 right_table = aliases.get(right_alias)
 
-                if not left_table or not right_table:
+                if left_table:
+                    left_key = (
+                        left_table,
+                        left.name.lower()
+                    )
+                else:
+                    cte_name = cte_aliases.get(left_alias)
+                    left_key = (
+                        cte_column_sources.get(cte_name, {}).get(
+                            left.name.lower()
+                        )
+                        if cte_name else None
+                    )
+
+                if right_table:
+                    right_key = (
+                        right_table,
+                        right.name.lower()
+                    )
+                else:
+                    cte_name = cte_aliases.get(right_alias)
+                    right_key = (
+                        cte_column_sources.get(cte_name, {}).get(
+                            right.name.lower()
+                        )
+                        if cte_name else None
+                    )
+
+                if left_key is None or right_key is None:
                     continue
-
-                left_key = (
-                    left_table,
-                    left.name.lower()
-                )
-
-                right_key = (
-                    right_table,
-                    right.name.lower()
-                )
 
                 relationship = frozenset([
                     left_key,
@@ -2689,13 +2769,13 @@ def validate_joins_ast(query):
                 # Check shared-parent relationship
                 # Example: reviews.order_id = order_items.order_id
                 shared_tables = (
-                    relationship_graph.get(left_table, set())
+                    relationship_graph.get(left_key[0], set())
                     &
-                    relationship_graph.get(right_table, set())
+                    relationship_graph.get(right_key[0], set())
                 )
 
                 if (
-                    left.name.lower() == right.name.lower()
+                    left_key[1] == right_key[1]
                     and shared_tables
                 ):
                     valid_relationship = True
